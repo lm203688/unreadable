@@ -1,0 +1,35 @@
+; Engine configuration file.
+; Hidden Ones: The Unreadable - Godot 4.8 vertical slice (manuscript room escape).
+
+config_version=5
+
+[application]
+
+config/name="Hidden Ones: The Unreadable"
+config/description="A manuscript room-escape. Zoom, rotate and relight four living folios with visible, ultraviolet and raking light to recover a chapter no one can read."
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://assets/icon.png"
+boot_splash/bg_color=Color(0.031, 0.024, 0.019, 1)
+boot_splash/show_image=false
+
+[display]
+
+window/size/viewport_width=360
+window/size/viewport_height=640
+window/size/window_width_override=720
+window/size/window_height_override=1280
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=1
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.031, 0.024, 0.019, 1)

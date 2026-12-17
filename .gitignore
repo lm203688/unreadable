@@ -1,0 +1,11 @@
+.godot/
+build/
+*.ipa
+*.apk
+*.tmp
+.DS_Store
+shots-tall/
+shots-ipad/
+store-shots-ci/
+store/shots/*.import
+shots/*.import
