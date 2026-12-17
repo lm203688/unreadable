@@ -624,7 +624,7 @@ func _draw_solved_seal(folio: Dictionary) -> void:
 	draw_colored_polygon(pts, Color(0.46, 0.105, 0.085))
 	draw_circle(c, 19.0, Color(0.58, 0.155, 0.12))
 	draw_arc(c, 20.5, 0.0, TAU, 32, Color(1.0, 0.80, 0.56, 0.42), 1.2)
-	var glyph := str(Data.chapter().get("roman", "I"))
+	var glyph := str(Data.chapter(state.chapter_index).get("roman", "I"))
 	var fs := 20
 	var sz := FONT_SERIF_BOLD.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 	var baseline := c + Vector2(-sz.x * 0.5, (FONT_SERIF_BOLD.get_ascent(fs) - FONT_SERIF_BOLD.get_descent(fs)) * 0.5)

@@ -1,10 +1,11 @@
 extends RefCounted
-## Pure, deterministic rules for The Unreadable Chapter I.
+## Pure, deterministic rules for The Unreadable (all six chapters).
 ## Holds every intermediate folio state so a reading can be saved mid-puzzle:
 ## light, rotation, zoom, lifted marks, partial sequences and pending choices.
 
 const Data = preload("res://scripts/folio_data.gd")
 
+var chapter_index := 0
 var folio_index := 0
 var folio_states: Array = []
 var light := "visible"
@@ -17,7 +18,8 @@ var chapter_key := ""
 var chapter_complete := false
 
 
-func _init(start_index: int = 0) -> void:
+func _init(start_index: int = 0, start_chapter: int = 0) -> void:
+	chapter_index = clampi(start_chapter, 0, Data.chapter_count() - 1)
 	reset()
 	if start_index > 0:
 		set_folio(start_index)
@@ -26,14 +28,14 @@ func _init(start_index: int = 0) -> void:
 func reset() -> void:
 	folio_index = 0
 	folio_states = []
-	for i in range(Data.folio_count()):
+	for i in range(Data.folio_count(chapter_index)):
 		folio_states.append(_empty_state())
 	light = "visible"
 	rotation = 0.0
 	zoom = 1.0
 	message = ""
 	last_event = {}
-	chapter_id = str(Data.chapter().get("id", "ch1"))
+	chapter_id = str(Data.chapter(chapter_index).get("id", "ch1"))
 	chapter_key = ""
 	chapter_complete = false
 
@@ -43,7 +45,7 @@ func _empty_state() -> Dictionary:
 
 
 func current_folio() -> Dictionary:
-	return Data.folio(folio_index)
+	return Data.folio(folio_index, chapter_index)
 
 
 func current_state() -> Dictionary:
@@ -70,15 +72,15 @@ func all_solved() -> bool:
 
 func marks_lifted() -> int:
 	var total := 0
-	for i in range(Data.folio_count()):
+	for i in range(Data.folio_count(chapter_index)):
 		total += progress_for_folio(i)
 	return total
 
 
 func progress_for_folio(index: int) -> int:
-	if index < 0 or index >= Data.folio_count():
+	if index < 0 or index >= Data.folio_count(chapter_index):
 		return 0
-	var f := Data.folio(index)
+	var f := Data.folio(index, chapter_index)
 	var st: Dictionary = folio_states[index]
 	var sol: Dictionary = f.get("solution", {})
 	var required := Data.required_ids(f).size()
@@ -283,14 +285,43 @@ func _solve() -> void:
 	st["phase"] = "solved"
 	var f := current_folio()
 	message = str(f.get("success_note", ""))
-	if folio_index == Data.folio_count() - 1:
+	if folio_index == Data.folio_count(chapter_index) - 1:
 		chapter_complete = true
-		chapter_key = str(Data.chapter().get("key_word", ""))
-		chapter_id = str(Data.chapter().get("id", "ch1"))
+		chapter_key = str(Data.chapter(chapter_index).get("key_word", ""))
+		chapter_id = str(Data.chapter(chapter_index).get("id", "ch1"))
+
+
+func mark_chapter_solved() -> void:
+	## Used when revisiting a chapter already recorded in the ledger.
+	chapter_id = str(Data.chapter(chapter_index).get("id", "ch1"))
+	chapter_key = str(Data.chapter(chapter_index).get("key_word", ""))
+	chapter_complete = true
+	for i in range(folio_states.size()):
+		var f := Data.folio(i, chapter_index)
+		var sol: Dictionary = f.get("solution", {})
+		var st: Dictionary = folio_states[i]
+		st["phase"] = "solved"
+		st["wrong"] = 0
+		st["found"] = {}
+		st["sequence"] = []
+		var ids: Array = Data.required_ids(f)
+		if str(sol.get("type", "")) == "sequence":
+			st["sequence"] = ids
+		else:
+			for id in ids:
+				(st["found"] as Dictionary)[str(id)] = true
+			if str(sol.get("type", "")) == "collect_then_choice":
+				st["choice"] = str(sol.get("answer", ""))
+	folio_index = 0
+	light = "visible"
+	rotation = 0.0
+	zoom = 1.0
+	message = str(current_folio().get("success_note", ""))
+	last_event = {}
 
 
 func can_turn_next() -> bool:
-	return is_solved() and folio_index < Data.folio_count() - 1
+	return is_solved() and folio_index < Data.folio_count(chapter_index) - 1
 
 
 func next_folio() -> bool:
@@ -302,7 +333,7 @@ func next_folio() -> bool:
 
 
 func set_folio(index: int) -> bool:
-	var idx := clampi(index, 0, Data.folio_count() - 1)
+	var idx := clampi(index, 0, Data.folio_count(chapter_index) - 1)
 	if idx == folio_index and not last_event.is_empty():
 		return false
 	folio_index = idx
@@ -334,6 +365,7 @@ func serialize() -> Dictionary:
 		})
 	return {
 		"version": Data.SAVE_VERSION,
+		"chapter_index": chapter_index,
 		"chapter_id": chapter_id,
 		"folio_index": folio_index,
 		"light": light,
@@ -349,8 +381,15 @@ func load_dict(d: Dictionary) -> bool:
 	if not d.has("folio_states") or not (d["folio_states"] is Array):
 		reset()
 		return false
+	# New saves carry chapter_index; older M0 saves default to chapter I.
+	chapter_index = clampi(_to_int(d.get("chapter_index", 0)), 0, Data.chapter_count() - 1)
+	if not d.has("chapter_index") and d.has("chapter_id"):
+		for c in range(Data.chapter_count()):
+			if str(Data.chapter(c).get("id", "")) == str(d.get("chapter_id", "")):
+				chapter_index = c
+				break
 	reset()
-	folio_index = clampi(_to_int(d.get("folio_index", 0)), 0, Data.folio_count() - 1)
+	folio_index = clampi(_to_int(d.get("folio_index", 0)), 0, Data.folio_count(chapter_index) - 1)
 	var saved_light := str(d.get("light", "visible"))
 	light = saved_light if Data.LIGHTS.has(saved_light) else "visible"
 	rotation = fposmod(_to_float(d.get("rotation", 0.0)), 360.0)
@@ -358,19 +397,19 @@ func load_dict(d: Dictionary) -> bool:
 	var zoom_ok := raw_zoom is int or raw_zoom is float or (raw_zoom is String and (raw_zoom as String).is_valid_float())
 	zoom = clampf(_to_float(raw_zoom) if zoom_ok else 1.0, Data.ZOOM_MIN, Data.ZOOM_MAX)
 	var arr: Array = d.get("folio_states", [])
-	for i in range(Data.folio_count()):
+	for i in range(Data.folio_count(chapter_index)):
 		var src: Dictionary = arr[i] if i < arr.size() and arr[i] is Dictionary else {}
 		folio_states[i] = _sanitize_folio_state(i, src)
 	chapter_complete = all_solved()
-	chapter_id = str(Data.chapter().get("id", "ch1"))
-	chapter_key = str(Data.chapter().get("key_word", "")) if chapter_complete else ""
+	chapter_id = str(Data.chapter(chapter_index).get("id", "ch1"))
+	chapter_key = str(Data.chapter(chapter_index).get("key_word", "")) if chapter_complete else ""
 	message = str(current_folio().get("success_note", "")) if is_solved() else ""
 	last_event = {}
 	return true
 
 
 func _sanitize_folio_state(index: int, src: Dictionary) -> Dictionary:
-	var f := Data.folio(index)
+	var f := Data.folio(index, chapter_index)
 	var sol: Dictionary = f.get("solution", {})
 	var out := _empty_state()
 	var valid_items := {}

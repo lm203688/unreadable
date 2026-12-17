@@ -47,6 +47,7 @@ var turn_btn: Button
 
 var howto_from := "menu"
 var settings_from := "menu"
+var chapters_from := "menu"
 var menu_primary_text := "BEGIN READING"
 var capture_mode := false
 var test_mode := false
@@ -130,13 +131,13 @@ func _build_reading_ui() -> void:
 		ui_root.add_child(b)
 		light_buttons[mode] = b
 
-	var choices: Array = Data.folio(3)["solution"]["choices"]
-	for i in range(choices.size()):
+	var first_choices: Array = Data.folio(3)["solution"]["choices"]
+	for i in range(first_choices.size()):
 		var cb := Button.new()
-		cb.text = str(choices[i])
+		cb.text = str(first_choices[i])
 		cb.focus_mode = Control.FOCUS_NONE
 		cb.visible = false
-		cb.pressed.connect(_on_choice_pressed.bind(str(choices[i])))
+		cb.pressed.connect(_on_choice_button_pressed.bind(i))
 		ui_root.add_child(cb)
 		choice_buttons.append(cb)
 
@@ -275,7 +276,7 @@ func _layout_ui() -> void:
 	ui_root.size = vp
 	chapter_label.position = Vector2(14.0, 8.0)
 	chapter_label.size = Vector2(vp.x - 134.0, 16.0)
-	chapter_label.add_theme_font_size_override("font_size", _fs(9))
+	chapter_label.add_theme_font_size_override("font_size", _fs(8))
 	marks_label.position = Vector2(vp.x - 112.0, 8.0)
 	marks_label.size = Vector2(98.0, 16.0)
 	marks_label.add_theme_font_size_override("font_size", _fs(9))
@@ -467,6 +468,15 @@ func _on_hint_pressed() -> void:
 	_open_overlay("hint")
 
 
+func _on_choice_button_pressed(index: int) -> void:
+	if screen != "reading" or overlay_root != null or state == null:
+		return
+	var choices: Array = state.current_folio().get("solution", {}).get("choices", [])
+	if index < 0 or index >= choices.size():
+		return
+	_on_choice_pressed(str(choices[index]))
+
+
 func _on_choice_pressed(word: String) -> void:
 	if screen != "reading" or overlay_root != null or state == null:
 		return
@@ -498,7 +508,7 @@ func _on_choice_pressed(word: String) -> void:
 func _on_turn_pressed() -> void:
 	if screen != "reading" or overlay_root != null or state == null or not state.is_solved():
 		return
-	if state.folio_index >= Data.folio_count() - 1:
+	if state.folio_index >= Data.folio_count(state.chapter_index) - 1:
 		_open_overlay("chapter_complete")
 		return
 	state.next_folio()
@@ -513,8 +523,9 @@ func _on_turn_pressed() -> void:
 func _refresh_reading_ui() -> void:
 	if state == null or caption_label == null:
 		return
-	chapter_label.text = "CHAPTER %s · %s" % [str(Data.chapter()["roman"]), str(Data.chapter()["title"]).to_upper()]
-	marks_label.text = "MARKS %d/%d" % [state.marks_lifted(), Data.total_marks()]
+	var chapter_def: Dictionary = Data.chapter(state.chapter_index)
+	chapter_label.text = "CHAPTER %s · %s" % [str(chapter_def["roman"]), str(chapter_def["title"]).to_upper()]
+	marks_label.text = "MARKS %d/%d" % [state.marks_lifted(), Data.total_marks(state.chapter_index)]
 	var f: Dictionary = state.current_folio()
 	folio_title.text = "Folio %s · %s" % [str(f["leaf"]), str(f["title"])]
 	var prompt := state.prompt_text()
@@ -532,15 +543,21 @@ func _refresh_reading_ui() -> void:
 		lb.visible = not choosing
 		var active: bool = str(state.light) == mode and not choosing
 		_style_button(lb, active, _fs(10), Data.LIGHT_ACCENTS[mode], active)
-	for cb in choice_buttons:
-		(cb as Button).visible = choosing
-		_style_button(cb, true, _fs(14), COL_ACCENT, true)
+	var cur_choices: Array = f.get("solution", {}).get("choices", [])
+	for j in range(choice_buttons.size()):
+		var cb: Button = choice_buttons[j]
+		if j < cur_choices.size():
+			cb.text = str(cur_choices[j])
+			cb.visible = choosing
+			_style_button(cb, true, _fs(14), COL_ACCENT, true)
+		else:
+			cb.visible = false
 
 	zoom_out_btn.disabled = state.zoom <= Data.ZOOM_MIN + 0.001
 	zoom_in_btn.disabled = state.zoom >= Data.ZOOM_MAX - 0.001
 	hint_btn.disabled = state.is_solved()
 	turn_btn.disabled = not state.is_solved()
-	if state.folio_index >= Data.folio_count() - 1:
+	if state.folio_index >= Data.folio_count(state.chapter_index) - 1:
 		turn_btn.text = "FINISH ›"
 	else:
 		turn_btn.text = "TURN ›"
@@ -629,10 +646,12 @@ func _add_overlay_button(parent: Control, text: String, pos: Vector2, sz: Vector
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	_style_button(b, primary, fs, COL_ACCENT, bold)
-	b.position = pos
-	b.size = sz
 	b.pressed.connect(action)
 	parent.add_child(b)
+	# Apply geometry after entering the tree so a long label's cached minimum
+	# width cannot leave the button wider than its card row.
+	b.position = pos
+	b.size = sz
 	return b
 
 
@@ -670,6 +689,9 @@ func _open_overlay(kind: String) -> void:
 	elif kind == "chapter_complete":
 		_build_chapter_complete_overlay()
 		screen = "overlay"
+	elif kind == "chapters":
+		_build_chapters_overlay()
+		screen = "overlay"
 	_layout_overlay()
 	paper_view.queue_redraw()
 
@@ -690,26 +712,19 @@ func _build_menu_overlay() -> void:
 	overlay_root.add_child(sub_band)
 	_add_overlay_label(overlay_root, "The seventy-second leaf is still writing itself.", Vector2(40.0, sub_y), Vector2(vp.x - 80.0, 40.0), _fs(12), COL_TEXT, FONT_SERIF_ITALIC, HORIZONTAL_ALIGNMENT_CENTER, true)
 
-	if meta.has_reading():
-		var idx := 0
-		if meta.reading.get("folio_index", 0) is int or meta.reading.get("folio_index", 0) is float:
-			idx = clampi(int(meta.reading.get("folio_index", 0)), 0, Data.folio_count() - 1)
-		if bool(meta.reading.get("chapter_complete", false)):
-			menu_primary_text = "REVIEW CHAPTER I"
-		else:
-			menu_primary_text = "CONTINUE · LEAF %s" % str(Data.folio(idx)["leaf"])
-	else:
-		menu_primary_text = "BEGIN READING"
+	var menu_info: Dictionary = _menu_info()
+	menu_primary_text = str(menu_info.get("text", "BEGIN READING"))
 	var bw := minf(250.0, vp.x - 80.0)
 	var bx := (vp.x - bw) * 0.5
-	var primary_y := vp.y - 200.0
+	var primary_y := vp.y - 210.0
 	_add_overlay_button(overlay_root, menu_primary_text, Vector2(bx, primary_y), Vector2(bw, 46.0), true, _fs(13), _on_primary_menu_pressed, true)
-	var sec_y := primary_y + 58.0
+	var sec_y := primary_y + 56.0
 	var sec_w := (bw - 12.0) * 0.5
 	_add_overlay_button(overlay_root, "HOW TO READ", Vector2(bx, sec_y), Vector2(sec_w, 40.0), false, _fs(10), _on_howto_pressed, false)
 	_add_overlay_button(overlay_root, "SETTINGS", Vector2(bx + sec_w + 12.0, sec_y), Vector2(sec_w, 40.0), false, _fs(10), _on_settings_pressed, false)
-	_add_overlay_label(overlay_root, "CHAPTER I — THE WET INK · 4 FOLIOS · 17 MARKS", Vector2(12.0, vp.y - 68.0), Vector2(vp.x - 24.0, 18.0), _fs(8), COL_DIM, FONT_SERIF, HORIZONTAL_ALIGNMENT_CENTER)
-	_add_overlay_label(overlay_root, "NO ADS · NO IN-APP PURCHASES · PLAYS OFFLINE", Vector2(12.0, vp.y - 46.0), Vector2(vp.x - 24.0, 16.0), _fs(8), COL_FAINT, FONT_SERIF, HORIZONTAL_ALIGNMENT_CENTER)
+	_add_overlay_button(overlay_root, "CHAPTERS · %d/%d READ" % [meta.completed_count(), Data.chapter_count()], Vector2(bx, sec_y + 46.0), Vector2(bw, 32.0), false, _fs(9), _on_chapters_pressed.bind("menu"), false)
+	_add_overlay_label(overlay_root, "SIX CHAPTERS · 24 FOLIOS · 102 MARKS", Vector2(12.0, vp.y - 70.0), Vector2(vp.x - 24.0, 16.0), _fs(8), COL_DIM, FONT_SERIF, HORIZONTAL_ALIGNMENT_CENTER)
+	_add_overlay_label(overlay_root, "NO ADS · NO IN-APP PURCHASES · PLAYS OFFLINE", Vector2(12.0, vp.y - 48.0), Vector2(vp.x - 24.0, 16.0), _fs(8), COL_FAINT, FONT_SERIF, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _build_howto_overlay() -> void:
@@ -766,7 +781,7 @@ func _build_pause_overlay() -> void:
 	var first_y := 92.0
 	var btn_h := 40.0
 	var gap := 8.0
-	var ch := first_y + 4.0 * btn_h + 3.0 * gap + 20.0
+	var ch := first_y + 5.0 * btn_h + 4.0 * gap + 20.0
 	var card := _add_card(cw, ch)
 	_add_overlay_label(card, "PAUSED", Vector2(20.0, 18.0), Vector2(inner, 14.0), _fs(9), COL_ACCENT, FONT_SERIF_BOLD)
 	var title := "Paused"
@@ -774,14 +789,15 @@ func _build_pause_overlay() -> void:
 	if state != null:
 		var f: Dictionary = state.current_folio()
 		title = str(f["title"])
-		sub = "Folio %s · %d of %d marks" % [str(f["leaf"]), state.progress_for_folio(state.folio_index), Data.required_count(f)]
+		sub = "Chapter %s · Folio %s · %d of %d marks" % [str(Data.chapter(state.chapter_index)["roman"]), str(f["leaf"]), state.progress_for_folio(state.folio_index), Data.required_count(f)]
 	_add_overlay_label(card, title, Vector2(20.0, 36.0), Vector2(inner, 26.0), _fs(20), COL_TEXT, FONT_SERIF_BOLD)
 	if sub != "":
 		_add_overlay_label(card, sub, Vector2(20.0, 64.0), Vector2(inner, 20.0), _fs(10), COL_DIM, FONT_SERIF_ITALIC)
 	_add_overlay_button(card, "RESUME", Vector2(20.0, first_y), Vector2(inner, btn_h), true, _fs(11), _on_pause_resume, true)
-	_add_overlay_button(card, "HOW TO READ", Vector2(20.0, first_y + (btn_h + gap)), Vector2(inner, btn_h), false, _fs(11), _on_pause_howto, false)
-	_add_overlay_button(card, "SETTINGS", Vector2(20.0, first_y + 2.0 * (btn_h + gap)), Vector2(inner, btn_h), false, _fs(11), _on_pause_settings, false)
-	_add_overlay_button(card, "SAVE & RETURN TO TITLE", Vector2(20.0, first_y + 3.0 * (btn_h + gap)), Vector2(inner, btn_h), false, _fs(10), _on_pause_title, false)
+	_add_overlay_button(card, "CHAPTERS", Vector2(20.0, first_y + (btn_h + gap)), Vector2(inner, btn_h), false, _fs(11), _on_pause_chapters, false)
+	_add_overlay_button(card, "HOW TO READ", Vector2(20.0, first_y + 2.0 * (btn_h + gap)), Vector2(inner, btn_h), false, _fs(11), _on_pause_howto, false)
+	_add_overlay_button(card, "SETTINGS", Vector2(20.0, first_y + 3.0 * (btn_h + gap)), Vector2(inner, btn_h), false, _fs(11), _on_pause_settings, false)
+	_add_overlay_button(card, "SAVE & RETURN TO TITLE", Vector2(20.0, first_y + 4.0 * (btn_h + gap)), Vector2(inner, btn_h), false, _fs(10), _on_pause_title, false)
 
 
 func _build_hint_overlay() -> void:
@@ -821,7 +837,7 @@ func _build_folio_solved_overlay() -> void:
 	_add_overlay_label(card, str(f["title"]), Vector2(20.0, 36.0), Vector2(inner, 30.0), _fs(21), COL_TEXT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_add_overlay_label(card, fragment, Vector2(20.0, 72.0), Vector2(inner, frag_h), frag_fs, COL_TEXT, FONT_SERIF_ITALIC, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_add_divider(card, Vector2(20.0, divider_y), inner)
-	var last := state.folio_index >= Data.folio_count() - 1
+	var last := state.folio_index >= Data.folio_count(state.chapter_index) - 1
 	var primary_text := "READ THE TRANSLATION ›" if last else "TURN THE LEAF ›"
 	_add_overlay_button(card, primary_text, Vector2(20.0, primary_y), Vector2(inner, 42.0), true, _fs(11), _on_solved_primary, true)
 	_add_overlay_button(card, "KEEP LOOKING", Vector2(20.0, secondary_y), Vector2(inner, 36.0), false, _fs(10), _on_solved_keep_looking, false)
@@ -832,7 +848,11 @@ func _build_chapter_complete_overlay() -> void:
 	_add_scrim(0.76)
 	var cw := minf(vp.x - 20.0, 344.0)
 	var inner := cw - 36.0
-	var lines: Array = Data.chapter().get("translation", [])
+	var ci: int = state.chapter_index if state != null else 0
+	var chapter_def: Dictionary = Data.chapter(ci)
+	var has_next := ci < Data.chapter_count() - 1
+	var next_def: Dictionary = Data.chapter(ci + 1) if has_next else {}
+	var lines: Array = chapter_def.get("translation", [])
 	var body := "\n\n".join(lines)
 	var body_fs := _fs(12)
 	var body_h := _text_h(body, inner, body_fs, FONT_SERIF_ITALIC)
@@ -845,12 +865,18 @@ func _build_chapter_complete_overlay() -> void:
 	y += 16.0
 	var key_word_y := y
 	y += 42.0
-	var note1 := "This word opens Chapter II — The Spine Reads."
+	var note1 := ""
+	var note2 := ""
+	if has_next:
+		note1 = "This word opens Chapter %s — %s." % [str(next_def.get("roman", "")), str(next_def.get("title", ""))]
+		note2 = "Chapter %s is ready to open." % str(next_def.get("roman", ""))
+	else:
+		note1 = "The last word seals the book. Every chapter is now read."
+		note2 = "Return to the title to revisit any leaf."
 	var note1_fs := _fs(11)
 	var note1_h := _text_h(note1, inner, note1_fs, FONT_SERIF)
 	var note1_y := y
 	y += note1_h + 2.0
-	var note2 := "Chapter II is not yet bound in this preview."
 	var note2_fs := _fs(10)
 	var note2_h := _text_h(note2, inner, note2_fs, FONT_SERIF_ITALIC)
 	var note2_y := y
@@ -858,19 +884,66 @@ func _build_chapter_complete_overlay() -> void:
 	var primary_y := y
 	y += 42.0 + 8.0
 	var secondary_y := y
-	y += 36.0 + 18.0
+	y += 36.0 + (6.0 if has_next else 18.0)
+	var tertiary_y := y
+	if has_next:
+		y += 32.0 + 16.0
 	var ch := y
 	var card := _add_card(cw, ch)
-	_add_overlay_label(card, "CHAPTER I · READ", Vector2(18.0, 18.0), Vector2(inner, 14.0), _fs(9), COL_ACCENT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_add_overlay_label(card, "THE WET INK", Vector2(18.0, 36.0), Vector2(inner, 28.0), _fs(22), COL_TEXT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_add_overlay_label(card, "CHAPTER %s · READ" % str(chapter_def.get("roman", "I")), Vector2(18.0, 18.0), Vector2(inner, 14.0), _fs(9), COL_ACCENT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_add_overlay_label(card, str(chapter_def.get("title", "")).to_upper(), Vector2(18.0, 36.0), Vector2(inner, 28.0), _fs(21), COL_TEXT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_add_overlay_label(card, body, Vector2(18.0, body_y), Vector2(inner, body_h), body_fs, COL_TEXT, FONT_SERIF_ITALIC, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_add_divider(card, Vector2(18.0, divider_y), inner)
 	_add_overlay_label(card, "KEY WORD", Vector2(18.0, key_label_y), Vector2(inner, 14.0), _fs(9), COL_ACCENT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_add_overlay_label(card, str(Data.chapter().get("key_word", "SPINE")), Vector2(18.0, key_word_y), Vector2(inner, 42.0), _fs(32), COL_ACCENT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_add_overlay_label(card, str(chapter_def.get("key_word", "")), Vector2(18.0, key_word_y), Vector2(inner, 42.0), _fs(32), COL_ACCENT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	_add_overlay_label(card, note1, Vector2(18.0, note1_y), Vector2(inner, note1_h), note1_fs, COL_TEXT, FONT_SERIF, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_add_overlay_label(card, note2, Vector2(18.0, note2_y), Vector2(inner, note2_h), note2_fs, COL_DIM, FONT_SERIF_ITALIC, HORIZONTAL_ALIGNMENT_CENTER, true)
-	_add_overlay_button(card, "RETURN TO TITLE", Vector2(18.0, primary_y), Vector2(inner, 42.0), true, _fs(11), _on_chapter_title, true)
-	_add_overlay_button(card, "REVIEW THE LEAVES", Vector2(18.0, secondary_y), Vector2(inner, 36.0), false, _fs(10), _on_chapter_review, false)
+	if has_next:
+		_add_overlay_button(card, "TURN TO CHAPTER %s ›" % str(next_def.get("roman", "")), Vector2(18.0, primary_y), Vector2(inner, 42.0), true, _fs(11), _on_chapter_next, true)
+		_add_overlay_button(card, "REVIEW THE LEAVES", Vector2(18.0, secondary_y), Vector2(inner, 36.0), false, _fs(10), _on_chapter_review, false)
+		_add_overlay_button(card, "RETURN TO TITLE", Vector2(18.0, tertiary_y), Vector2(inner, 32.0), false, _fs(9), _on_chapter_title, false)
+	else:
+		_add_overlay_button(card, "RETURN TO TITLE", Vector2(18.0, primary_y), Vector2(inner, 42.0), true, _fs(11), _on_chapter_title, true)
+		_add_overlay_button(card, "REVIEW THE LEAVES", Vector2(18.0, secondary_y), Vector2(inner, 36.0), false, _fs(10), _on_chapter_review, false)
+
+
+func _build_chapters_overlay() -> void:
+	var vp := get_viewport_rect().size
+	_add_scrim(0.72)
+	var cw := minf(vp.x - 24.0, 342.0)
+	var inner := cw - 40.0
+	var first_y := 74.0
+	var row_h := 44.0
+	var gap := 6.0
+	var back_y := first_y + float(Data.chapter_count()) * row_h + float(Data.chapter_count() - 1) * gap + 14.0
+	var ch := back_y + 40.0 + 20.0
+	var card := _add_card(cw, ch)
+	_add_overlay_label(card, "CONTENTS", Vector2(20.0, 18.0), Vector2(inner, 14.0), _fs(9), COL_ACCENT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_add_overlay_label(card, "Six chapters", Vector2(20.0, 36.0), Vector2(inner, 28.0), _fs(20), COL_TEXT, FONT_SERIF_BOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	var cur_index := state.chapter_index if state != null else -1
+	for c in range(Data.chapter_count()):
+		var cd: Dictionary = Data.chapter(c)
+		var cid := str(cd.get("id", ""))
+		var done: bool = meta.chapter_done(cid)
+		var unlocked: bool = meta.chapter_unlocked(c)
+		var status := "LOCKED"
+		if done:
+			status = "READ"
+		elif unlocked:
+			var snap: Dictionary = meta.snapshot_for(c)
+			if not snap.is_empty() and not bool(snap.get("chapter_complete", false)):
+				var fi := clampi(int(snap.get("folio_index", 0)), 0, Data.folio_count(c) - 1)
+				status = "LEAF %s" % str(Data.folio(fi, c)["leaf"])
+			else:
+				status = "OPEN"
+		var text := "%s · %s — %s" % [str(cd.get("roman", "")), str(cd.get("title", "")), status]
+		var y := first_y + float(c) * (row_h + gap)
+		var btn := _add_overlay_button(card, text, Vector2(20.0, y), Vector2(inner, row_h), (c == cur_index or done), _fs(9), _on_chapter_selected.bind(c), true)
+		btn.clip_text = true
+		if not unlocked:
+			btn.disabled = true
+	_add_overlay_button(card, "BACK", Vector2(20.0, back_y), Vector2(inner, 40.0), true, _fs(11), _on_chapters_back, true)
+
 
 
 # --- flow actions -----------------------------------------------------------
@@ -888,16 +961,37 @@ func show_title() -> void:
 	_open_overlay("menu")
 
 
+func _menu_info() -> Dictionary:
+	var unfinished := meta.unfinished_chapter_index()
+	if unfinished >= 0:
+		var snap: Dictionary = meta.snapshot_for(unfinished)
+		var fi := clampi(int(snap.get("folio_index", 0)), 0, Data.folio_count(unfinished) - 1)
+		var leaf := str(Data.folio(fi, unfinished)["leaf"])
+		var roman := str(Data.chapter(unfinished)["roman"])
+		return {"action": "continue", "chapter": unfinished, "text": "CONTINUE · CH %s · LEAF %s" % [roman, leaf]}
+	var has_done := meta.completed_count() > 0
+	for c in range(Data.chapter_count()):
+		var cid := str(Data.chapter(c).get("id", ""))
+		if meta.chapter_unlocked(c) and not meta.chapter_done(cid):
+			if not has_done and c == 0:
+				return {"action": "begin", "chapter": 0, "text": "BEGIN READING"}
+			return {"action": "open", "chapter": c, "text": "READ CHAPTER %s" % str(Data.chapter(c)["roman"])}
+	var last := Data.chapter_count() - 1
+	return {"action": "review", "chapter": last, "text": "REVIEW CHAPTER %s" % str(Data.chapter(last)["roman"])}
+
+
 func _on_primary_menu_pressed() -> void:
 	_sfx("click")
-	if meta.has_reading():
-		continue_reading()
+	var info := _menu_info()
+	var action := str(info.get("action", "begin"))
+	if action == "begin":
+		if not meta.seen_howto:
+			howto_from = "menu_pending"
+			_open_overlay("howto")
+			return
+		start_new_reading()
 		return
-	if not meta.seen_howto:
-		howto_from = "menu_pending"
-		_open_overlay("howto")
-		return
-	start_new_reading()
+	open_chapter(int(info.get("chapter", 0)))
 
 
 func _on_howto_pressed() -> void:
@@ -941,6 +1035,31 @@ func _on_settings_back() -> void:
 		_open_overlay("pause")
 
 
+func _on_chapters_pressed(from_kind: String) -> void:
+	_sfx("click")
+	chapters_from = from_kind
+	_open_overlay("chapters")
+
+
+func _on_pause_chapters() -> void:
+	_on_chapters_pressed("pause")
+
+
+func _on_chapters_back() -> void:
+	_sfx("click")
+	if chapters_from == "pause" and state != null:
+		_open_overlay("pause")
+	else:
+		_open_overlay("menu")
+
+
+func _on_chapter_selected(index: int) -> void:
+	if not meta.chapter_unlocked(index):
+		return
+	_sfx("turn")
+	open_chapter(index)
+
+
 func _on_pause_resume() -> void:
 	_sfx("click")
 	_close_overlay_to_reading()
@@ -972,7 +1091,7 @@ func _on_solved_primary() -> void:
 	_sfx("click")
 	if state == null:
 		return
-	if state.folio_index >= Data.folio_count() - 1:
+	if state.folio_index >= Data.folio_count(state.chapter_index) - 1:
 		_open_overlay("chapter_complete")
 		return
 	state.next_folio()
@@ -988,6 +1107,15 @@ func _on_solved_primary() -> void:
 func _on_solved_keep_looking() -> void:
 	_sfx("click")
 	_close_overlay_to_reading()
+
+
+func _on_chapter_next() -> void:
+	_sfx("turn")
+	if state == null:
+		return
+	var next := state.chapter_index + 1
+	if next < Data.chapter_count():
+		open_chapter(next)
 
 
 func _on_chapter_title() -> void:
@@ -1026,23 +1154,50 @@ func _close_overlay_to_reading() -> void:
 
 
 func start_new_reading() -> void:
-	state = FolioState.new()
+	state = FolioState.new(0, 0)
 	meta.store_reading(state)
 	enter_reading()
 
 
 func continue_reading() -> void:
+	var idx := meta.unfinished_chapter_index()
+	if idx >= 0 and open_chapter(idx):
+		return
 	var loaded := false
 	if meta.has_reading():
-		var fresh := FolioState.new()
+		var fresh := FolioState.new(0, 0)
 		loaded = fresh.load_dict(meta.reading)
 		if loaded:
 			state = fresh
 	if not loaded:
-		state = FolioState.new()
+		state = FolioState.new(0, 0)
 	if state.chapter_complete:
 		state.set_folio(0)
 	enter_reading()
+
+
+func open_chapter(index: int) -> bool:
+	var ci := clampi(index, 0, Data.chapter_count() - 1)
+	if not meta.chapter_unlocked(ci):
+		return false
+	var cid := str(Data.chapter(ci).get("id", "ch1"))
+	var snap: Dictionary = meta.snapshot_for(ci)
+	var loaded := false
+	var candidate := FolioState.new(0, ci)
+	if not snap.is_empty() and candidate.load_dict(snap):
+		if candidate.chapter_index == ci:
+			state = candidate
+			loaded = true
+	if not loaded:
+		state = FolioState.new(0, ci)
+	if meta.chapter_done(cid) and not state.chapter_complete:
+		state.mark_chapter_solved()
+	elif not loaded and meta.chapter_done(cid):
+		state.mark_chapter_solved()
+	if state.chapter_complete:
+		state.set_folio(0)
+	enter_reading()
+	return true
 
 
 func enter_reading() -> void:
@@ -1061,10 +1216,11 @@ func enter_reading() -> void:
 
 # --- test / capture helpers -------------------------------------------------
 
-func debug_start_fresh(folio_index: int = 0) -> void:
+func debug_start_fresh(folio_index: int = 0, chapter_index: int = 0) -> void:
 	meta.reset_defaults()
 	meta.seen_howto = true
-	state = FolioState.new(0)
+	var ci := clampi(chapter_index, 0, Data.chapter_count() - 1)
+	state = FolioState.new(0, ci)
 	if folio_index > 0:
 		state.set_folio(folio_index)
 	meta.store_reading(state)
@@ -1073,7 +1229,7 @@ func debug_start_fresh(folio_index: int = 0) -> void:
 
 func debug_set_folio(index: int) -> void:
 	if state == null:
-		state = FolioState.new(0)
+		state = FolioState.new(0, 0)
 	state.set_folio(index)
 	paper_view.state = state
 	paper_view.visible_since.clear()

@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless pure-rules tests for The Unreadable (Chapter I vertical slice).
+## Headless pure-rules tests for The Unreadable (six chapters, 24 folios).
 
 const Data = preload("res://scripts/folio_data.gd")
 const FolioState = preload("res://scripts/folio_state.gd")
@@ -30,6 +30,8 @@ func _initialize() -> void:
 	_test_folio_2()
 	_test_folio_3()
 	_test_folio_4_and_chapter()
+	_test_all_chapters_playable()
+	_test_chapter_isolation_and_snapshots()
 	_test_hints()
 	_test_save_mid_sequence()
 	_test_save_choice_and_corrupt()
@@ -42,15 +44,12 @@ func _test_data() -> void:
 	ok(Data.TITLE == "The Unreadable", "game title")
 	ok(Data.SERIES == "The Hidden Ones", "series title")
 	ok(Data.PROJECT_TITLE == "Hidden Ones: The Unreadable", "project title")
-	ok(Data.CHAPTERS.size() == 6, "six chapters outlined")
-	ok(bool(Data.chapter().get("playable", false)) == true, "chapter I playable")
+	ok(Data.CHAPTERS.size() == 6, "six chapters")
+	ok(Data.chapter_count() == 6, "chapter_count helper")
 	ok(Data.chapter()["key_word"] == "SPINE", "chapter I key word SPINE")
 	ok((Data.chapter()["translation"] as Array).size() == 4, "four translation lines")
 	ok(str(Data.chapter()["title"]) == "The Wet Ink", "chapter I title")
-	for i in range(1, Data.CHAPTERS.size()):
-		ok(bool(Data.CHAPTERS[i].get("playable", true)) == false, "chapter %d locked in slice" % (i + 1))
-		ok(str(Data.CHAPTERS[i]["title"]) != "", "chapter %d has title" % (i + 1))
-		ok(str(Data.CHAPTERS[i]["roman"]) != "", "chapter %d has roman" % (i + 1))
+	ok(Data.chapter(-3)["id"] == "ch1" and Data.chapter(99)["id"] == "ch6", "chapter index clamps")
 	ok(Data.LIGHTS == ["visible", "uv", "raking"], "three light modes")
 	for mode in Data.LIGHTS:
 		ok(Data.LIGHT_LABELS.has(mode) and str(Data.LIGHT_LABELS[mode]) != "", "light label " + mode)
@@ -58,50 +57,131 @@ func _test_data() -> void:
 	ok(Data.ZOOM_MIN < Data.ZOOM_MAX, "zoom range valid")
 	ok(Data.ZOOM_STEP > 1.0, "zoom step magnifies")
 	ok(Data.ANGLE_TOL > 0.0 and Data.ANGLE_TOL < 45.0, "angle tolerance sane")
-	ok(Data.folio_count() == 4, "four folios")
+	ok(Data.folio_count() == 4, "four folios per chapter")
 	ok(Data.folio(0)["leaf"] == "1v" and Data.folio(1)["leaf"] == "2r", "leaf numbering")
 	ok(Data.folio(2)["leaf"] == "3r" and Data.folio(3)["leaf"] == "4v", "leaf numbering 3/4")
 	ok(Data.folio(-5)["id"] == "folio_1", "folio clamps low")
 	ok(Data.folio(99)["id"] == "folio_4", "folio clamps high")
 	var expected_counts := [3, 4, 5, 5]
 	var expected_styles := ["watermark", "relief", "thread_hole", "letter"]
-	var all_ids := {}
-	var total := 0
-	for i in range(Data.folio_count()):
-		var f := Data.folio(i)
-		for key in ["id", "leaf", "title", "prompt", "hint", "success_note", "fragment"]:
-			ok(str(f.get(key, "")) != "", "folio %d has %s" % [i, key])
-		ok(str(f["hint"]).length() <= 170, "hint short enough folio %d" % i)
-		ok(str(f["prompt"]).length() <= 100, "prompt fits caption folio %d" % i)
-		var items: Array = f["interactions"]
-		ok(items.size() == expected_counts[i], "interaction count folio %d" % i)
-		total += items.size()
-		var sol: Dictionary = f["solution"]
-		var required: Array = sol.get("ids", [])
-		ok(required.size() == expected_counts[i], "required count folio %d" % i)
-		ok(str(sol.get("type", "")) in ["collect_all", "sequence", "collect_then_choice"], "solution type folio %d" % i)
-		for item in items:
-			var id := str(item.get("id", ""))
-			ok(id != "", "interaction id folio %d" % i)
-			ok(not all_ids.has(id), "interaction id unique: " + id)
-			all_ids[id] = true
-			ok(str(item.get("style", "")) == expected_styles[i], "style folio %d item %s" % [i, id])
-			ok(required.has(id), "interaction required: " + id)
-			var pos: Vector2 = item.get("pos", Vector2(-1, -1))
-			ok(pos.x > 0.05 and pos.x < 0.95 and pos.y > 0.05 and pos.y < 0.95, "pos on sheet: " + id)
-			ok(float(item.get("r", 0.0)) >= 0.05 and float(item.get("r", 0.0)) <= 0.1, "hit radius sane: " + id)
-			ok(not (item.get("lights", []) as Array).is_empty(), "lights defined: " + id)
-			for mode in item.get("lights", []):
-				ok(Data.LIGHTS.has(mode), "valid light on " + id)
-			ok(str(item.get("label", "")) != "", "label on " + id)
-	ok(total == 17, "seventeen interactive marks")
-	ok(Data.total_marks() == 17, "total_marks 17")
+	var expected_leaves := [
+		["1v", "2r", "3r", "4v"], ["5r", "6v", "7r", "8v"], ["9r", "10v", "11r", "12v"],
+		["13r", "14v", "15r", "16v"], ["17r", "18v", "19r", "20v"], ["21r", "22v", "23r", "24v"],
+	]
+	var expected_keys := ["SPINE", "BOUND", "VOICE", "UNDER", "FLESH", "BLANK"]
+	var expected_romans := ["I", "II", "III", "IV", "V", "VI"]
+	var all_folio_ids := {}
+	var grand_total := 0
+	for c in range(Data.chapter_count()):
+		var ch := Data.chapter(c)
+		ok(bool(ch.get("playable", false)) == true, "chapter %d playable" % (c + 1))
+		ok(str(ch.get("id", "")) == "ch%d" % (c + 1), "chapter %d id" % (c + 1))
+		ok(str(ch.get("roman", "")) == expected_romans[c], "chapter %d roman" % (c + 1))
+		ok(str(ch.get("title", "")) != "", "chapter %d title" % (c + 1))
+		ok(str(ch.get("tagline", "")) != "", "chapter %d tagline" % (c + 1))
+		ok(str(ch.get("key_word", "")) == expected_keys[c], "chapter %d key word" % (c + 1))
+		var tr: Array = ch.get("translation", [])
+		ok(tr.size() == 4, "chapter %d four translation lines" % (c + 1))
+		for line in tr:
+			ok(str(line).strip_edges() != "", "chapter %d translation non-empty" % (c + 1))
+		var choices: Array = ch.get("choices", [])
+		ok(choices.size() == 3, "chapter %d three choices" % (c + 1))
+		ok(choices.has(str(ch["key_word"])), "chapter %d answer in choices" % (c + 1))
+		ok(choices[0] != choices[1] and choices[1] != choices[2] and choices[0] != choices[2], "chapter %d choices distinct" % (c + 1))
+		ok(Data.folio_count(c) == 4, "chapter %d four folios" % (c + 1))
+		ok(Data.total_marks(c) == 17, "chapter %d seventeen marks" % (c + 1))
+		ok(Data.folio(99, c)["id"] == "folio_%d" % (c * 4 + 4), "chapter %d high clamp" % (c + 1))
+		var chapter_total := 0
+		for i in range(Data.folio_count(c)):
+			var f := Data.folio(i, c)
+			for key in ["id", "leaf", "title", "prompt", "hint", "success_note", "fragment"]:
+				ok(str(f.get(key, "")) != "", "ch%d folio %d has %s" % [c + 1, i, key])
+			ok(str(f["leaf"]) == expected_leaves[c][i], "ch%d folio %d leaf" % [c + 1, i])
+			ok(not all_folio_ids.has(str(f["id"])), "folio id unique: " + str(f["id"]))
+			all_folio_ids[str(f["id"])] = true
+			ok(str(f["hint"]).length() <= 170, "hint short enough ch%d folio %d" % [c + 1, i])
+			ok(str(f["prompt"]).length() <= 100, "prompt fits caption ch%d folio %d" % [c + 1, i])
+			ok(str(f["success_note"]).length() <= 100, "success note concise ch%d folio %d" % [c + 1, i])
+			var items: Array = f["interactions"]
+			ok(items.size() == expected_counts[i], "interaction count ch%d folio %d" % [c + 1, i])
+			chapter_total += items.size()
+			var sol: Dictionary = f["solution"]
+			var required: Array = sol.get("ids", [])
+			ok(required.size() == expected_counts[i], "required count ch%d folio %d" % [c + 1, i])
+			ok(str(sol.get("type", "")) in ["collect_all", "sequence", "collect_then_choice"], "solution type ch%d folio %d" % [c + 1, i])
+			var local_ids := {}
+			for item in items:
+				var id := str(item.get("id", ""))
+				ok(id != "", "interaction id ch%d folio %d" % [c + 1, i])
+				ok(not local_ids.has(id), "interaction id unique in folio: ch%d/%d/%s" % [c + 1, i, id])
+				local_ids[id] = true
+				ok(str(item.get("style", "")) == expected_styles[i], "style ch%d folio %d item %s" % [c + 1, i, id])
+				ok(required.has(id), "interaction required: " + id)
+				var pos: Vector2 = item.get("pos", Vector2(-1, -1))
+				ok(pos.x > 0.05 and pos.x < 0.95 and pos.y > 0.05 and pos.y < 0.95, "pos on sheet: " + id)
+				ok(float(item.get("r", 0.0)) >= 0.05 and float(item.get("r", 0.0)) <= 0.1, "hit radius sane: " + id)
+				ok(not (item.get("lights", []) as Array).is_empty(), "lights defined: " + id)
+				for mode in item.get("lights", []):
+					ok(Data.LIGHTS.has(mode), "valid light on " + id)
+				ok(str(item.get("label", "")) != "", "label on " + id)
+				ok(not (item.get("angles", []) as Array).is_empty() or i != 1, "relief carries angle ch%d folio %d" % [c + 1, i])
+			ok(local_ids.size() == expected_counts[i], "all interaction ids present ch%d folio %d" % [c + 1, i])
+		ok(chapter_total == 17, "chapter %d seventeen interactive marks" % (c + 1))
+		grand_total += chapter_total
+		# Folio-specific constraints for every chapter.
+		var watermark_zoom := 0
+		for item in Data.folio(0, c)["interactions"]:
+			ok(item["lights"] == ["uv"], "ch%d watermark UV: %s" % [c + 1, str(item["id"])])
+			ok(str(item["glyph"]) in ["I", "II", "III"], "ch%d watermark glyph" % (c + 1))
+			if float(item["min_zoom"]) > 1.0:
+				watermark_zoom += 1
+		ok(watermark_zoom == 1, "ch%d one watermark needs zoom" % (c + 1))
+		var relief_angle := float(Data.folio(1, c)["interactions"][0].get("angles", [0.0])[0])
+		ok(relief_angle in [0.0, 90.0, 180.0, 270.0], "ch%d relief angle quarter-turn" % (c + 1))
+		ok(Data.folio(1, c)["solution"]["ids"] == ["m_1", "m_2", "m_3", "m_4"], "ch%d relief ascending order" % (c + 1))
+		var dots := {}
+		for item in Data.folio(1, c)["interactions"]:
+			ok(item["lights"] == ["raking"], "ch%d relief raking: %s" % [c + 1, str(item["id"])])
+			ok(item["angles"] == [relief_angle], "ch%d relief angle same: %s" % [c + 1, str(item["id"])])
+			ok(int(item["dots"]) in [1, 2, 3, 4], "ch%d pip count" % (c + 1))
+			dots[item["id"]] = int(item["dots"])
+		for n in range(1, 5):
+			ok(dots[Data.folio(1, c)["solution"]["ids"][n - 1]] == n, "ch%d sequence pip %d order" % [c + 1, n])
+		var thread_ids: Array = Data.folio(2, c)["solution"]["ids"]
+		ok(Data.folio(2, c)["thread"] == thread_ids, "ch%d thread matches solution order" % (c + 1))
+		ok(thread_ids.size() == 5, "ch%d thread has five holes" % (c + 1))
+		var seen_holes := {}
+		for item in Data.folio(2, c)["interactions"]:
+			ok(item["lights"] == ["uv"], "ch%d holes UV: %s" % [c + 1, str(item["id"])])
+			ok(near(float(item["pos"].x), Data.THREAD_X), "ch%d holes on gutter" % (c + 1))
+			seen_holes[item["id"]] = true
+		for hid in thread_ids:
+			ok(seen_holes.has(hid), "ch%d thread refers to real hole %s" % [c + 1, str(hid)])
+		ok(seen_holes.size() == 5, "ch%d five holes exist" % (c + 1))
+		var sol4: Dictionary = Data.folio(3, c)["solution"]
+		ok(sol4["type"] == "collect_then_choice", "ch%d choice solution" % (c + 1))
+		ok((sol4["choices"] as Array).size() == 3, "ch%d three choices" % (c + 1))
+		ok((sol4["choices"] as Array).has(sol4["answer"]), "ch%d answer in choices" % (c + 1))
+		ok(str(sol4["answer"]) == expected_keys[c], "ch%d answer is key word" % (c + 1))
+		var letters := ""
+		var used_lights := {}
+		for item in Data.folio(3, c)["interactions"]:
+			letters += str(item["glyph"])
+			ok(str(item["id"]) == "l_" + str(item["glyph"]).to_lower(), "ch%d letter id matches glyph" % (c + 1))
+			for lm in item["lights"]:
+				used_lights[lm] = true
+		ok(letters == expected_keys[c], "ch%d letters spell key word" % (c + 1))
+		for lm in Data.LIGHTS:
+			ok(used_lights.has(lm), "ch%d letters use light %s" % [c + 1, lm])
+	ok(grand_total == 102, "102 interactive marks in total")
+	ok(Data.all_marks() == 102, "all_marks helper 102")
+	ok(Data.total_marks() == 17, "total_marks default chapter I is 17")
 	ok(Data.required_count(Data.folio(0)) == 3, "required_count helper")
 	ok(Data.interaction(Data.folio(0), "w_b")["glyph"] == "II", "interaction lookup")
 	ok(Data.interaction(Data.folio(0), "missing").is_empty(), "interaction lookup missing")
 	ok(Data.is_collect_style("watermark") and Data.is_collect_style("letter"), "collect styles")
 	ok(not Data.is_collect_style("relief") and not Data.is_collect_style("thread_hole"), "non-collect styles")
-	# Folio-specific constraints
+	# Exact M0 Chapter I constraints retained.
 	for item in Data.folio(0)["interactions"]:
 		ok(item["lights"] == ["uv"], "folio1 watermark UV: " + str(item["id"]))
 	ok(float(Data.interaction(Data.folio(0), "w_c")["min_zoom"]) > 1.0, "one watermark needs zoom")
@@ -110,11 +190,6 @@ func _test_data() -> void:
 		ok(item["angles"] == [180.0], "folio2 relief upside down: " + str(item["id"]))
 		ok(int(item["dots"]) in [1, 2, 3, 4], "folio2 pip count")
 	ok(Data.folio(1)["solution"]["ids"] == ["m_1", "m_2", "m_3", "m_4"], "folio2 ascending pips")
-	var dots := {}
-	for item in Data.folio(1)["interactions"]:
-		dots[item["id"]] = int(item["dots"])
-	for n in range(1, 5):
-		ok(dots[Data.folio(1)["solution"]["ids"][n - 1]] == n, "sequence is pip %d order" % n)
 	ok(Data.folio(2)["thread"] == Data.folio(2)["solution"]["ids"], "thread matches solution order")
 	for item in Data.folio(2)["interactions"]:
 		ok(item["lights"] == ["uv"], "folio3 holes UV: " + str(item["id"]))
@@ -125,14 +200,12 @@ func _test_data() -> void:
 	ok(light_map["I"] == "visible", "letter I visible")
 	ok(light_map["P"] == "uv" and light_map["N"] == "uv", "letters P,N UV")
 	ok(light_map["S"] == "raking" and light_map["E"] == "raking", "letters S,E raking")
-	var sol4: Dictionary = Data.folio(3)["solution"]
-	ok(sol4["type"] == "collect_then_choice", "folio4 choice solution")
-	ok((sol4["choices"] as Array).size() == 3, "folio4 three choices")
-	ok((sol4["choices"] as Array).has(sol4["answer"]), "answer in choices")
-	var letters := ""
-	for item in Data.folio(3)["interactions"]:
-		letters += str(item["glyph"])
-	ok(letters == "SPINE", "letters spell SPINE")
+	ok((Data.folio(3)["solution"]["choices"] as Array).has("SPINE"), "folio4 choices include SPINE")
+	# Chapters IV and VI gate one letter behind an extra rotation.
+	ok(Data.interaction(Data.folio(3, 3), "l_d")["angles"] == [180.0], "chapter IV D needs half turn")
+	ok(Data.interaction(Data.folio(3, 5), "l_a")["angles"] == [90.0], "chapter VI A needs quarter turn")
+	ok(Data.chapter(4)["title"] == "What the Vellum Remembers", "chapter V title")
+	ok(Data.chapter(5)["title"] == "The Last Blank Leaf", "chapter VI title")
 
 
 func _test_fresh_state() -> void:
@@ -409,6 +482,169 @@ func _test_folio_4_and_chapter() -> void:
 	ok(s.message == str(Data.folio(0)["success_note"]), "review shows success note")
 	ok(s.next_folio() and s.folio_index == 1, "can turn forward in solved review")
 	ok(not s.set_folio(1), "same folio no-op nonempty history")
+
+
+func _solve_folio_scripted(s: FolioState, c: int, fi: int) -> void:
+	var f := Data.folio(fi, c)
+	var sol: Dictionary = f["solution"]
+	var typ := str(sol.get("type", ""))
+	var ids: Array = sol.get("ids", [])
+	if typ == "collect_all":
+		s.set_light("uv")
+		s.set_zoom(1.5625)
+		for id in ids:
+			s.tap_at(Data.interaction(f, str(id))["pos"])
+	elif typ == "sequence":
+		var style := str(Data.interaction(f, str(ids[0]))["style"])
+		if style == "relief":
+			s.set_light("raking")
+			s.set_rotation(float(Data.interaction(f, str(ids[0]))["angles"][0]))
+		else:
+			s.set_light("uv")
+		for id in ids:
+			s.tap_at(Data.interaction(f, str(id))["pos"])
+	elif typ == "collect_then_choice":
+		for id in ids:
+			var item := Data.interaction(f, str(id))
+			s.set_light(str(item["lights"][0]))
+			s.set_zoom(maxf(1.0, float(item.get("min_zoom", 0.0))))
+			var ang: Array = item.get("angles", [])
+			if not ang.is_empty():
+				s.set_rotation(float(ang[0]))
+			s.tap_at(item["pos"])
+		s.choose(str(sol["answer"]))
+
+
+func _test_all_chapters_playable() -> void:
+	for c in range(Data.chapter_count()):
+		var key := str(Data.chapter(c)["key_word"])
+		var s := FolioState.new(0, c)
+		ok(s.chapter_index == c, "chapter %d state index" % (c + 1))
+		ok(s.chapter_id == str(Data.chapter(c)["id"]), "chapter %d state id" % (c + 1))
+		ok(s.current_folio()["leaf"] == str(Data.folio(0, c)["leaf"]), "chapter %d starts at first leaf" % (c + 1))
+		ok(s.marks_lifted() == 0 and not s.chapter_complete, "chapter %d starts fresh" % (c + 1))
+		for fi in range(Data.folio_count(c)):
+			ok(s.folio_index == fi, "chapter %d folio index %d" % [c + 1, fi])
+			_solve_folio_scripted(s, c, fi)
+			ok(s.is_solved(), "chapter %d folio %d solves" % [c + 1, fi + 1])
+			if fi < Data.folio_count(c) - 1:
+				ok(s.chapter_complete == false, "chapter %d not complete after folio %d" % [c + 1, fi + 1])
+				ok(s.next_folio(), "chapter %d turn to folio %d" % [c + 1, fi + 2])
+			else:
+				ok(s.chapter_complete == true, "chapter %d completes" % (c + 1))
+				ok(s.chapter_key == key, "chapter %d key word recorded" % (c + 1))
+				ok(s.chapter_id == "ch%d" % (c + 1), "chapter %d id kept" % (c + 1))
+		ok(s.marks_lifted() == 17, "chapter %d marks 17/17" % (c + 1))
+		ok(s.all_solved(), "chapter %d all solved" % (c + 1))
+		# Serialization round-trip keeps the chapter binding.
+		var saved := s.serialize()
+		ok(int(saved.get("chapter_index", -1)) == c, "chapter %d serialized index" % (c + 1))
+		ok(str(saved.get("chapter_id", "")) == "ch%d" % (c + 1), "chapter %d serialized id" % (c + 1))
+		var back := FolioState.new()
+		ok(back.load_dict(saved), "chapter %d snapshot loads" % (c + 1))
+		ok(back.chapter_index == c and back.chapter_id == "ch%d" % (c + 1), "chapter %d snapshot keeps chapter" % (c + 1))
+		ok(back.chapter_complete and back.chapter_key == key and back.marks_lifted() == 17, "chapter %d snapshot restores completion" % (c + 1))
+		ok(back.current_folio()["leaf"] == str(Data.folio(back.folio_index, c)["leaf"]), "chapter %d snapshot current folio" % (c + 1))
+		# Review helper marks every leaf solved without touching other chapters.
+		var rev := FolioState.new(0, c)
+		rev.mark_chapter_solved()
+		ok(rev.chapter_complete and rev.all_solved() and rev.chapter_key == key, "chapter %d mark_chapter_solved" % (c + 1))
+		ok(rev.chapter_index == c and rev.folio_index == 0 and rev.marks_lifted() == 17, "chapter %d review state" % (c + 1))
+	# Rotation-gated letter in Chapter IV.
+	var s4 := FolioState.new(3, 3)
+	s4.set_light("visible")
+	s4.set_rotation(0.0)
+	var ev := s4.tap_at(Data.interaction(Data.folio(3, 3), "l_d")["pos"])
+	ok(ev["type"] == "hidden" and ev["reason"] == "turn", "chapter IV D resists upright angle")
+	s4.set_rotation(180.0)
+	ev = s4.tap_at(Data.interaction(Data.folio(3, 3), "l_d")["pos"])
+	ok(ev["type"] == "lift", "chapter IV D lifts at half turn")
+	# Rotation-gated raking letter in Chapter VI.
+	var s6 := FolioState.new(3, 5)
+	s6.set_light("raking")
+	s6.set_rotation(0.0)
+	ev = s6.tap_at(Data.interaction(Data.folio(3, 5), "l_a")["pos"])
+	ok(ev["type"] == "hidden" and ev["reason"] == "turn", "chapter VI A resists upright angle")
+	s6.set_rotation(90.0)
+	ev = s6.tap_at(Data.interaction(Data.folio(3, 5), "l_a")["pos"])
+	ok(ev["type"] == "lift", "chapter VI A lifts at quarter turn")
+	# Other chapters do not leak their chapter into state.
+	var s2 := FolioState.new(0, 1)
+	ok(str(s2.current_folio()["leaf"]) == "5r" and s2.chapter_id == "ch2", "chapter II starts at 5r")
+	var old_save := s2.serialize()
+	old_save.erase("chapter_index")
+	old_save["chapter_id"] = "ch2"
+	var legacy := FolioState.new()
+	ok(legacy.load_dict(old_save) and legacy.chapter_index == 1, "chapter_id recovers missing index")
+
+
+func _test_chapter_isolation_and_snapshots() -> void:
+	var s1 := FolioState.new(0, 0)
+	_solve_folio_scripted(s1, 0, 0)
+	s1.next_folio()
+	var s2 := FolioState.new(0, 1)
+	_solve_folio_scripted(s2, 1, 0)
+	var path := "user://unreadable_rules_meta2_test.json"
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var m := MetaState.new(path)
+	ok(not m.chapter_unlocked(1), "chapter II locked before chapter I done")
+	ok(m.chapter_unlocked(0) and not m.chapter_unlocked(-1), "chapter I always unlocked")
+	m.store_reading(s1)
+	m.store_reading(s2)
+	ok(m.reading["chapter_index"] == 1, "reading points at latest stored chapter")
+	ok(m.has_snapshot(0) and m.has_snapshot(1), "both chapter snapshots kept")
+	var snap0 := m.snapshot_for(0)
+	ok(int(snap0["folio_index"]) == 1 and not bool(snap0["chapter_complete"]), "chapter I snapshot keeps mid-progress")
+	ok(m.unfinished_chapter_index() == 0, "locked chapter II snapshot is not offered as unfinished")
+	ok(m.completed_count() == 0, "no chapters completed yet")
+	m.mark_chapter_done("ch1", "SPINE")
+	ok(m.chapter_unlocked(1) and not m.chapter_unlocked(2), "chapter II opens after chapter I")
+	ok(m.completed_count() == 1, "completed count one")
+	ok(m.unfinished_chapter_index() == 1, "unfinished picks unlocked chapter II snapshot")
+	ok(m.save(), "multi snapshot save")
+	var m2 := MetaState.new(path)
+	ok(m2.load_save(), "multi snapshot load")
+	ok(m2.has_snapshot(0) and m2.has_snapshot(1), "snapshots persisted")
+	ok(int(m2.snapshot_for(0)["folio_index"]) == 1, "chapter I mid progress persisted")
+	ok(m2.chapter_done("ch1") and m2.chapter_unlocked(1), "ledger persisted")
+	var a := FolioState.new()
+	ok(a.load_dict(m2.snapshot_for(0)) and a.chapter_index == 0 and a.folio_index == 1, "snapshot 0 loads into rules")
+	var b := FolioState.new()
+	ok(b.load_dict(m2.snapshot_for(1)) and b.chapter_index == 1 and b.progress_for_folio(0) == 3, "snapshot 1 loads into rules")
+	# Completing chapter II updates ledger and unlocks chapter III.
+	_solve_folio_scripted(s2, 1, 0)
+	s2.next_folio()
+	_solve_folio_scripted(s2, 1, 1)
+	s2.next_folio()
+	_solve_folio_scripted(s2, 1, 2)
+	s2.next_folio()
+	_solve_folio_scripted(s2, 1, 3)
+	m2.store_reading(s2)
+	ok(m2.chapter_done("ch2") and m2.chapter_key("ch2") == "BOUND", "chapter II completion recorded")
+	ok(m2.chapter_unlocked(2) and not m2.chapter_unlocked(3), "chapter III opens after chapter II")
+	ok(m2.unfinished_chapter_index() == -1, "no unfinished chapters after completing both")
+	ok(m2.completed_count() == 2, "completed count two")
+	# Legacy save without snapshots seeds from reading.
+	var payload := JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary
+	payload.erase("chapter_snapshots")
+	payload["reading"] = {"chapter_index": 1, "chapter_id": "ch2", "folio_index": 0, "chapter_complete": false, "folio_states": [{}, {}, {}, {}]}
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(payload))
+	f.close()
+	var m3 := MetaState.new(path)
+	ok(m3.load_save(), "legacy save loads")
+	ok(m3.has_snapshot(1) and int(m3.snapshot_for(1)["folio_index"]) == 0, "legacy reading seeds snapshot")
+	# Corrupt snapshots field is ignored safely.
+	payload["chapter_snapshots"] = "bad"
+	f = FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(payload))
+	f.close()
+	var m4 := MetaState.new(path)
+	ok(m4.load_save(), "bad snapshots field still loads")
+	ok(not m4.has_snapshot(0), "bad snapshots field ignored")
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func _test_hints() -> void:

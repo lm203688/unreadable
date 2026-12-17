@@ -17,6 +17,7 @@ var settings: Dictionary = {}
 var seen_howto := false
 var chapters_completed: Array = []
 var chapter_keys: Dictionary = {}
+var chapter_snapshots: Dictionary = {}
 var reading: Dictionary = {}
 var total_lifts := 0
 var total_wrong := 0
@@ -32,6 +33,7 @@ func reset_defaults() -> void:
 	seen_howto = false
 	chapters_completed = []
 	chapter_keys = {}
+	chapter_snapshots = {}
 	reading = {}
 	total_lifts = 0
 	total_wrong = 0
@@ -65,11 +67,69 @@ func store_reading(value) -> void:
 		reading = value.serialize()
 	if reading.is_empty():
 		return
+	var ci := clampi(_to_int(reading.get("chapter_index", 0)), 0, Data.chapter_count() - 1)
+	var ch := Data.chapter(ci)
+	var cid := str(reading.get("chapter_id", ch.get("id", "ch1")))
+	if cid == "":
+		cid = str(ch.get("id", "ch1"))
+	reading["chapter_index"] = ci
+	reading["chapter_id"] = cid
+	chapter_snapshots[cid] = reading.duplicate(true)
 	if bool(reading.get("chapter_complete", false)):
 		var key := str(reading.get("chapter_key", ""))
 		if key == "":
-			key = str(Data.chapter().get("key_word", ""))
-		mark_chapter_done(str(Data.chapter().get("id", "ch1")), key)
+			key = str(ch.get("key_word", ""))
+		mark_chapter_done(cid, key)
+
+
+func chapter_unlocked(index: int) -> bool:
+	if index < 0:
+		return false
+	if index == 0:
+		return true
+	if index >= Data.chapter_count():
+		return false
+	var prev := str(Data.chapter(index - 1).get("id", ""))
+	return chapter_done(prev)
+
+
+func snapshot_for(index: int) -> Dictionary:
+	var cid := str(Data.chapter(index).get("id", ""))
+	var snap = chapter_snapshots.get(cid, {})
+	if snap is Dictionary:
+		return (snap as Dictionary).duplicate(true)
+	return {}
+
+
+func has_snapshot(index: int) -> bool:
+	var cid := str(Data.chapter(index).get("id", ""))
+	return chapter_snapshots.has(cid) and chapter_snapshots[cid] is Dictionary and not (chapter_snapshots[cid] as Dictionary).is_empty()
+
+
+func unfinished_chapter_index() -> int:
+	# Prefer the furthest chapter with an unsolved snapshot, so revisiting
+	# an earlier completed chapter never hides work still in progress.
+	for c in range(Data.chapter_count() - 1, -1, -1):
+		if not chapter_unlocked(c):
+			continue
+		var cid := str(Data.chapter(c).get("id", ""))
+		if chapter_done(cid):
+			continue
+		if has_snapshot(c) and not bool((chapter_snapshots[cid] as Dictionary).get("chapter_complete", false)):
+			return c
+	if has_reading():
+		var ci := clampi(_to_int(reading.get("chapter_index", 0)), 0, Data.chapter_count() - 1)
+		if chapter_unlocked(ci) and not bool(reading.get("chapter_complete", false)):
+			return ci
+	return -1
+
+
+func completed_count() -> int:
+	var n := 0
+	for c in range(Data.chapter_count()):
+		if chapter_done(str(Data.chapter(c).get("id", ""))):
+			n += 1
+	return n
 
 
 func mark_chapter_done(id: String, key: String) -> void:
@@ -94,6 +154,7 @@ func save() -> bool:
 		"seen_howto": seen_howto,
 		"chapters_completed": chapters_completed.duplicate(),
 		"chapter_keys": chapter_keys.duplicate(true),
+		"chapter_snapshots": chapter_snapshots.duplicate(true),
 		"reading": reading.duplicate(true),
 		"total_lifts": total_lifts,
 		"total_wrong": total_wrong,
@@ -137,10 +198,24 @@ func load_save() -> bool:
 		for id in raw_keys.keys():
 			if id is String and raw_keys[id] is String:
 				chapter_keys[id] = raw_keys[id]
+	chapter_snapshots = {}
+	var raw_snaps = d.get("chapter_snapshots", {})
+	if raw_snaps is Dictionary:
+		for id in raw_snaps.keys():
+			if id is String and raw_snaps[id] is Dictionary and not (raw_snaps[id] as Dictionary).is_empty():
+				chapter_snapshots[id] = (raw_snaps[id] as Dictionary).duplicate(true)
 	reading = {}
 	var raw_reading = d.get("reading", {})
 	if raw_reading is Dictionary:
 		reading = (raw_reading as Dictionary).duplicate(true)
+	if not reading.is_empty():
+		# Older saves only had "reading"; seed its per-chapter snapshot.
+		var ci := clampi(_to_int(reading.get("chapter_index", 0)), 0, Data.chapter_count() - 1)
+		var cid := str(reading.get("chapter_id", Data.chapter(ci).get("id", "ch1")))
+		reading["chapter_index"] = ci
+		reading["chapter_id"] = cid
+		if not chapter_snapshots.has(cid):
+			chapter_snapshots[cid] = reading.duplicate(true)
 	total_lifts = maxi(0, _to_int(d.get("total_lifts", 0)))
 	total_wrong = maxi(0, _to_int(d.get("total_wrong", 0)))
 	return true

@@ -23,7 +23,22 @@
 - After the fourth leaf, **READ THE TRANSLATION** opens the chapter card: four fragment lines gathered into the chapter translation, the **KEY WORD**, and what it opens next.
 - **REVIEW THE LEAVES** lets the reader revisit solved folios; the chapter state stays complete.
 
-## M0 content — Chapter I: The Wet Ink
+## Content — six chapters, 24 folios, 102 marks
+
+All six chapters are playable. Each chapter has four folios and 17 marks using the same four tactile leaf patterns: a UV watermark leaf (`collect_all`, three watermarks, one requiring zoom ≥ 1.35×), a raking-light relief leaf (`sequence`, four pips at 90°/180°/270° rotation), a UV binding-thread leaf (`sequence`, five gutter holes in a chapter-specific order), and a three-light letter leaf (`collect_then_choice`, five letters spelling the chapter key word, with three candidate words). Chapters IV and VI add an extra rotation gate to one letter: the visible letter D in Chapter IV needs half a turn, and the raking letter A in Chapter VI needs a quarter turn.
+
+| Chapter | Title | Key word | Relief angle | Thread order | Letter twist |
+|---|---|---|---|---|---|
+| I | The Wet Ink | SPINE | 180° | 2→4→1→5→3 | — |
+| II | The Spine Reads | BOUND | 90° | 4→1→5→2→3 | — |
+| III | A Hand in the Gutter | VOICE | 270° | 5→2→4→1→3 | — |
+| IV | The Palimpsest | UNDER | 180° | 3→1→4→2→5 | D needs 180° turn |
+| V | What the Vellum Remembers | FLESH | 90° | 1→4→2→5→3 | — |
+| VI | The Last Blank Leaf | BLANK | 270° | 2→5→3→1→4 | A needs 90° turn, raking |
+
+Folio leaf numbering runs continuously from 1v to 24v: chapter I 1v–4v, II 5r–8v, III 9r–12v, IV 13r–16v, V 17r–20v, VI 21r–24v. Each chapter's four translation lines are shown on its completion card, and its key word opens the next chapter. Chapter VI closes the book instead of opening a next chapter.
+
+### Chapter I: The Wet Ink
 
 Key word: **SPINE**. 4 folios, 17 marks. Translation lines:
 
@@ -39,16 +54,16 @@ Key word: **SPINE**. 4 folios, 17 marks. Translation lines:
 | 3r | The Binding Remembers | UV | 5 binding holes down the gutter at x=0.10, y=0.16/0.33/0.50/0.67/0.84 | sequence `2→4→1→5→3` | Every thread ends at the spine. |
 | 4v | What the Ink Wants | S visible `(0.25,0.31)`, P UV `(0.71,0.26)`, I visible `(0.50,0.50)`, N UV `(0.27,0.70)`, E raking `(0.73,0.72)` | 5 ink letters across three lights | collect_then_choice: `SPINE / SPINDLE / SPENT` | What is written is not a warning. It is an invitation. |
 
-### Planned full book (6 chapters × 4 folios, ~24 folios / ~120 marks)
+### Full book (all six chapters playable)
 
-- I — **The Wet Ink** (playable in M0): visible, UV and raking ink; key word **SPINE**.
-- II — **The Spine Reads** (locked outline; key word gate from Chapter I): the book reads the reader back.
-- III — **A Hand in the Gutter** (locked outline): marginalia in another hand.
-- IV — **The Palimpsest** (locked outline): older writing under the surface.
-- V — **What the Vellum Remembers** (locked outline): the page as a living material.
-- VI — **The Last Blank Leaf** (locked outline): the only page that was never written.
+- I — **The Wet Ink**: visible, UV and raking ink; key word **SPINE**.
+- II — **The Spine Reads**: the book reads the reader back; key word **BOUND**.
+- III — **A Hand in the Gutter**: marginalia in another hand; key word **VOICE**.
+- IV — **The Palimpsest**: older writing under the surface; key word **UNDER**.
+- V — **What the Vellum Remembers**: the page as a living material; key word **FLESH**.
+- VI — **The Last Blank Leaf**: the only page that was never written; key word **BLANK**.
 
-Chapter II is intentionally not bound in the M0 preview; the chapter-complete card says so and records `SPINE` as the key. M1 will bind chapters II–VI, expanding each chapter to the same four-folio, seventeen-ish-mark structure while preserving existing saves.
+Chapters unlock in order as the previous chapter's key is recovered. The title and pause menus expose a CHAPTERS contents overlay listing each chapter as READ, in-progress LEAF xx, OPEN or LOCKED; locked rows are disabled. Each chapter keeps its own snapshot in the save file, so reviewing an earlier chapter never overwrites unfinished progress in a later one. Legacy M0 saves without `chapter_index` or `chapter_snapshots` load as Chapter I and seed snapshots from the old `reading` field.
 
 ## Art & audio
 
@@ -60,9 +75,9 @@ Audio is nine generated WAVs (`tools/gen_assets.py`): looping desk drone plus `l
 
 ## UI & screens
 
-- **Title menu:** series kicker, `THE UNREADABLE`, subtitle, BEGIN/ CONTINUE leaf / REVIEW CHAPTER I, HOW TO READ, SETTINGS, chapter line, "No ads · No in-app purchases · Plays offline".
-- **Reading HUD:** chapter label, marks counter (`MARKS n/17`), folio title, MENU; caption/prompt strip; first dock row VISIBLE / UV / RAKING (or SPINE / SPINDLE / SPENT during choice); second dock row − / + / ROTATE / HINT / TURN › (or FINISH ›); footer gesture hint.
-- **Overlays:** How to Read, Settings (Reduce Motion, High Contrast, Large Text, Sound), Pause (Resume, How to Read, Settings, Save & Return to Title), Hint, Leaf Read, Chapter Complete.
+- **Title menu:** series kicker, `THE UNREADABLE`, subtitle, dynamic primary CTA (BEGIN READING / CONTINUE · CH II · LEAF 5r / READ CHAPTER II / REVIEW CHAPTER VI), HOW TO READ, SETTINGS, `CHAPTERS · n/6 READ`, footer `SIX CHAPTERS · 24 FOLIOS · 102 MARKS`, "No ads · No in-app purchases · Plays offline".
+- **Reading HUD:** chapter label (`CHAPTER II · THE SPINE READS`), marks counter (`MARKS n/17` for the active chapter), folio title, MENU; caption/prompt strip; first dock row VISIBLE / UV / RAKING (or the active chapter's three reading choices during a letter choice); second dock row − / + / ROTATE / HINT / TURN › (or FINISH ›); footer gesture hint.
+- **Overlays:** How to Read, Settings (Reduce Motion, High Contrast, Large Text, Sound), Pause (Resume, Chapters, How to Read, Settings, Save & Return to Title), Contents, Hint, Leaf Read, Chapter Complete. Chapter Complete shows the active chapter's translation/key word and, for chapters I–V, `TURN TO CHAPTER [next] ›`, `REVIEW THE LEAVES` and `RETURN TO TITLE`; chapter VI ends with `RETURN TO TITLE` and `REVIEW THE LEAVES`.
 - **Touch & desktop:** multi-touch drag rotation, two-finger pinch zoom, `InputEventMagnifyGesture` for trackpad pinch, mouse drag/click via `emulate_touch_from_mouse`; all buttons have explicit press handlers. Viewport is 360×640 logical with expand aspect, designed for phone and iPad.
 
 ## Save format
@@ -70,22 +85,24 @@ Audio is nine generated WAVs (`tools/gen_assets.py`): looping desk drone plus `l
 JSON v1 at `user://unreadable_save.json` (separate `capture` and `test` paths for CI):
 
 - `settings`: `reduce_motion`, `high_contrast`, `large_text`, `sound_on`.
-- `seen_howto`, `chapters_completed`, `chapter_keys` (`"ch1": "SPINE"`).
-- `reading`: full `FolioState.serialize()` snapshot — `version`, `chapter_id`, `folio_index`, `light`, `rotation`, `zoom`, `chapter_key`, `chapter_complete`, `folio_states` (per-folio found keys, sequence, phase, choice, wrong count).
+- `seen_howto`, `chapters_completed`, `chapter_keys` (e.g. `"ch1": "SPINE"`, `"ch2": "BOUND"`).
+- `chapter_snapshots`: map of chapter id to that chapter's full `FolioState.serialize()` snapshot, so each unlocked chapter keeps its own partial progress.
+- `reading`: full snapshot of the most recently open chapter — `version`, `chapter_index`, `chapter_id`, `folio_index`, `light`, `rotation`, `zoom`, `chapter_key`, `chapter_complete`, `folio_states` (per-folio found keys, sequence, phase, choice, wrong count).
 - `total_lifts`, `total_wrong`.
 
-`FolioState.load_dict()` sanitises anything unexpected: clamps folio index, rejects invalid light/zoom, normalises rotation, drops unknown mark ids or out-of-order sequence entries, recomputes `chapter_complete`, and falls back to defaults on malformed data. `MetaState.load_save()` resets defaults and accepts only correctly typed values from disk.
+`FolioState.load_dict()` sanitises anything unexpected: recovers `chapter_index` (falling back to `chapter_id` for legacy saves, then Chapter I), clamps folio index, rejects invalid light/zoom, normalises rotation, drops unknown mark ids or out-of-order sequence entries, recomputes `chapter_complete`, and falls back to defaults on malformed data. `MetaState.load_save()` resets defaults and accepts only correctly typed values from disk; unknown chapter snapshot fields are ignored safely.
 
-## M0 acceptance (delivered)
+## M0 + M1 acceptance (delivered)
 
-- 538 pure-rules checks in `tests/test_rules.gd` cover data integrity, every folio solution path, wrong-order/wrong-word resets, hints, dirty save sanitising and meta persistence.
-- Real-scene playthrough in `tests/test_playthrough.gd` drives title → how-to gate → reading → all four folios via synthetic touch events → translation card → pause/settings → save & continue persistence.
-- 13 screenshots captured at 720×1280 (phone), 1320×2868 (tall iPhone) and 2064×2752 (iPad 13"); 6 iPhone + 6 iPad store canvases composed by `tools/make_store_shots.py`.
-- GitHub Actions `godot-ci` run `50017827088` passed import, both test suites (538 rules + 253 playthrough checks), all three screenshot passes and store composition; GitHub Pages serves the English landing, privacy and support pages at `https://lm203688.github.io/unreadable/` (all 200).
-- Repository: `lm203688/unreadable`, branch `main`, commit `56649ba`.
+- **M0** delivered the Chapter I vertical slice: four folios, three lights, rotate/zoom touch controls, 17 marks, mid-state saves, procedural paper and ink, tests, CI and store screenshots.
+- **M1** binds the full six-chapter book: 20 additional folios / 85 additional marks (total 24 folios, 102 marks), chapter-specific relief angles and thread orders, rotation-gated letters in Chapters IV and VI, dynamic choice labels, chapter unlock ledger, per-chapter snapshots, contents/review navigation, legacy-save compatibility and updated English pages.
+- `tests/test_rules.gd`: **2,386 checks** covering data integrity for all six chapters, every chapter solution path, chapter isolation, snapshot persistence, legacy saves, sanitising, hints and meta state.
+- `tests/test_playthrough.gd`: **372 checks** driving the real scene through Chapter I, Chapter II, chapter contents/review, cross-chapter snapshot preservation, Chapter IV's rotation-gated letter and Chapter VI's final-card branch.
+- **21 screenshots** captured at 720×1280 (phone), 1320×2868 (tall iPhone) and 2064×2752 (iPad 13"), one or more per chapter plus contents and final card; 6 iPhone + 6 iPad store canvases composed by `tools/make_store_shots.py`.
+- GitHub Actions `godot-ci` runs import, both test suites, all three screenshot passes and store composition; GitHub Pages serves the English landing, privacy and support pages at `https://lm203688.github.io/unreadable/`.
+- Repository: `lm203688/unreadable`, branch `main`.
 
-## Next steps (after M0 sign-off)
+## Next steps
 
-1. **M1 content pass:** bind Chapters II–VI (20 additional folios, ~100 additional marks) reusing the same deterministic rule types plus 2–3 new tactile mechanics (fold-out plate, mirror/verso reading, cut-edge alignment), while keeping every new save field optional.
-2. **Platform pass:** create App Store Connect record (bundle `com.lixing.hiddenones.unreadable`, SKU `HIDDEN04UNREADABLE`), $4.99 price, 174-region supply excluding mainland China, App Privacy "No Data Collected", 6+6 screenshots, review notes, iOS archive workflow, TestFlight, submission.
-3. Keep the in-app copy honest until M1 ships: the preview tells readers Chapter II is not yet bound.
+1. **Platform pass:** create App Store Connect record (bundle `com.lixing.hiddenones.unreadable`, SKU `HIDDEN04UNREADABLE`), $4.99 price, 174-region supply excluding mainland China, App Privacy "No Data Collected", 6+6 screenshots, review notes, iOS archive workflow, TestFlight, submission.
+2. Keep store copy and screenshots aligned with the six-chapter feature set as the platform pass proceeds.
