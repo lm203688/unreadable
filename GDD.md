@@ -81,7 +81,8 @@ JSON v1 at `user://unreadable_save.json` (separate `capture` and `test` paths fo
 - 538 pure-rules checks in `tests/test_rules.gd` cover data integrity, every folio solution path, wrong-order/wrong-word resets, hints, dirty save sanitising and meta persistence.
 - Real-scene playthrough in `tests/test_playthrough.gd` drives title → how-to gate → reading → all four folios via synthetic touch events → translation card → pause/settings → save & continue persistence.
 - 13 screenshots captured at 720×1280 (phone), 1320×2868 (tall iPhone) and 2064×2752 (iPad 13"); 6 iPhone + 6 iPad store canvases composed by `tools/make_store_shots.py`.
-- GitHub Actions CI runs import, both test suites, all three screenshot passes and store composition; GitHub Pages hosts the English landing, privacy and support pages.
+- GitHub Actions `godot-ci` run `50017827088` passed import, both test suites (538 rules + 253 playthrough checks), all three screenshot passes and store composition; GitHub Pages serves the English landing, privacy and support pages at `https://lm203688.github.io/unreadable/` (all 200).
+- Repository: `lm203688/unreadable`, branch `main`, commit `56649ba`.
 
 ## Next steps (after M0 sign-off)
 

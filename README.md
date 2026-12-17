@@ -47,6 +47,11 @@ python3 tools/make_store_shots.py shots-tall shots-ipad store/shots
 
 `export_presets.cfg` is configured for Godot 4.8 iOS: bundle `com.lixing.hiddenones.unreadable`, team `98KA35Y747`, min iOS 16.0, arm64, export project only. Signing/archive/upload reuses the `xcode-27` archive workflow pattern used for the earlier Hidden Ones titles.
 
+## Links
+
+- Repository: https://github.com/lm203688/unreadable
+- Landing / privacy / support: https://lm203688.github.io/unreadable/
+
 ## Design & scope
 
-See [GDD.md](GDD.md). M0 delivered the complete playable Chapter I vertical slice: four folios, three lights, rotate/zoom touch controls, 17 marks, mid-state saves, procedural paper and ink, tests, CI and store screenshots. The App Store Connect record and submission are next, after the M1 content pass expands the book to six chapters.
+See [GDD.md](GDD.md). M0 delivered the complete playable Chapter I vertical slice: four folios, three lights, rotate/zoom touch controls, 17 marks, mid-state saves, procedural paper and ink, tests, CI and store screenshots. GitHub Actions `godot-ci` passed import, both test suites (538 rules + 253 playthrough checks), three screenshot resolutions and store composition; GitHub Pages serves the English landing, privacy and support pages with HTTP 200. The App Store Connect record and submission are next, after the M1 content pass expands the book to six chapters.
